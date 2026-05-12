@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Interactive helper: set minimum package age / release-delay style options
-# for npm, pnpm, Yarn Berry, pip (26+), uv, bun, deno; plus notes for cargo,
+# for npm, pnpm, Yarn Berry, pip (26.1+), uv, bun, deno; plus notes for cargo,
 # go modules, and conda/mamba where the tool has no equivalent knob.
 
 set -euo pipefail
@@ -41,15 +41,6 @@ prompt_default() {
 
 is_positive_int() {
   [[ "$1" =~ ^[1-9][0-9]*$ ]]
-}
-
-days_to_utc_iso() {
-  local d="$1"
-  if date --version >/dev/null 2>&1; then
-    date -u -d "-${d} days" '+%Y-%m-%dT%H:%M:%SZ'
-  else
-    date -u -v-"${d}"d '+%Y-%m-%dT%H:%M:%SZ'
-  fi
 }
 
 pip_user_config_path() {
@@ -180,7 +171,7 @@ merge_npmrc_key() {
   fi
 }
 
-# pnpm global rc uses flat KEY=value (no INI sections), e.g. minimumReleaseAge=20160
+# pnpm global rc uses flat KEY=value entries, e.g. minimum-release-age=20160
 merge_flat_kv() {
   local file="$1"
   local key="$2"
@@ -383,36 +374,18 @@ p = pathlib.Path(path)
 text = p.read_text(encoding="utf-8") if p.exists() else ""
 lines = text.splitlines(keepends=True)
 key_line_re = re.compile(r'^(\s*)exclude-newer\s*=')
-in_tool_uv = False
 found = False
 out = []
 for line in lines:
-  s = line.strip()
-  if s == "[tool.uv]":
-    in_tool_uv = True
-    out.append(line)
-    continue
-  if s.startswith("[") and s.endswith("]") and s != "[tool.uv]":
-    if in_tool_uv and not found:
-      out.append(f'exclude-newer = "{spec}"\n')
-      found = True
-    in_tool_uv = False
-    out.append(line)
-    continue
-  if in_tool_uv and key_line_re.match(line):
+  if key_line_re.match(line):
     indent = key_line_re.match(line).group(1)
     out.append(f'{indent}exclude-newer = "{spec}"\n')
     found = True
     continue
   out.append(line)
-if in_tool_uv and not found:
-  out.append(f'exclude-newer = "{spec}"\n')
-  found = True
 if not found:
   if out and not out[-1].endswith("\n"):
     out[-1] += "\n"
-  if not any(l.strip() == "[tool.uv]" for l in out):
-    out.append("\n[tool.uv]\n")
   out.append(f'exclude-newer = "{spec}"\n')
 p.parent.mkdir(parents=True, exist_ok=True)
 p.write_text("".join(out), encoding="utf-8")
@@ -477,13 +450,15 @@ setup_pnpm() {
   local path
   path="$(pnpm_global_config_path)"
   title "pnpm"
-  info "Global config file: ${path}"
+  info "Config file: ${path}"
   if pnpm config set "minimumReleaseAge=${minutes}" --global 2>/dev/null; then
     ok "Set minimumReleaseAge=${minutes} minutes (${days} days) via pnpm config --global."
+  elif pnpm config set "minimumReleaseAge=${minutes}" 2>/dev/null; then
+    ok "Set minimumReleaseAge=${minutes} minutes (${days} days) via pnpm config."
   else
-    warn "pnpm config set --global failed; merging ${path}."
+    warn "pnpm config set failed; merging ${path}."
     mkdir -p "$(dirname "${path}")"
-    merge_flat_kv "${path}" "minimumReleaseAge" "${minutes}"
+    merge_flat_kv "${path}" "minimum-release-age" "${minutes}"
     ok "Wrote minimumReleaseAge=${minutes} to ${path}"
   fi
 }
@@ -522,17 +497,15 @@ setup_pip() {
   local ver
   ver="$(pip_major_minor)" || true
   title "pip"
-  if [[ "$(version_ge "${ver:-0.0}" "26.0")" != "1" ]]; then
-    warn "pip ${ver:-unknown} does not support upload-time filtering (need pip 26+). Upgrade pip, or rely on uv exclude-newer."
+  if [[ "$(version_ge "${ver:-0.0}" "26.1")" != "1" ]]; then
+    warn "pip ${ver:-unknown} does not support duration-based upload-time filtering (need pip 26.1+). Upgrade pip, or rely on uv exclude-newer."
     return 1
   fi
-  local cutoff
-  cutoff="$(days_to_utc_iso "${days}")"
+  local cutoff="P${days}D"
   local path
   path="$(pip_user_config_path)"
   info "User config: ${path}"
-  info "Using install.uploaded-prior-to = ${cutoff} (packages must have been uploaded before this instant ≈ ${days} day cooldown)."
-  warn "This value is absolute UTC time; re-run this script later to refresh the cutoff, or use uv for a relative exclude-newer string."
+  info "Using install.uploaded-prior-to = ${cutoff} (packages must have been uploaded at least ${days} day(s) ago)."
   merge_ini_key "${path}" "install" "uploaded-prior-to" "${cutoff}"
   ok "Updated [install] uploaded-prior-to in ${path}"
 }
@@ -549,7 +522,7 @@ setup_uv() {
   title "uv"
   info "User config: ${path}"
   merge_uv_exclude_newer "${path}" "${spec}"
-  ok "Set [tool.uv] exclude-newer = \"${spec}\" in ${path}"
+  ok "Set exclude-newer = \"${spec}\" in ${path}"
 }
 
 setup_bun() {
@@ -656,8 +629,8 @@ main_menu() {
   say "  ${BOLD}1${RESET}   npm          (${DIM}min-release-age, days${RESET})"
   say "  ${BOLD}2${RESET}   pnpm         (${DIM}minimumReleaseAge, minutes${RESET})"
   say "  ${BOLD}3${RESET}   yarn         (${DIM}Yarn Berry: npmMinimalAgeGate${RESET})"
-  say "  ${BOLD}4${RESET}   pip          (${DIM}pip 26+: install.uploaded-prior-to${RESET})"
-  say "  ${BOLD}5${RESET}   uv           (${DIM}[tool.uv] exclude-newer${RESET})"
+  say "  ${BOLD}4${RESET}   pip          (${DIM}pip 26.1+: install.uploaded-prior-to${RESET})"
+  say "  ${BOLD}5${RESET}   uv           (${DIM}uv.toml exclude-newer${RESET})"
   say "  ${BOLD}6${RESET}   bun          (${DIM}bunfig [install] minimumReleaseAge, seconds${RESET})"
   say "  ${BOLD}7${RESET}   deno         (${DIM}minimumDependencyAge e.g. P14D${RESET})"
   say "  ${BOLD}8${RESET}   cargo        (${DIM}informational only — no crates.io age gate yet${RESET})"
