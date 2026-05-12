@@ -594,12 +594,13 @@ setup_cargo() {
     warn "cargo not found in PATH; skipping."
     return 1
   fi
+  warn "Minimum release age is not yet available in Cargo: there is no crates.io min-publish-age or equivalent you can set in config today."
   local cpath
   cpath="$(cargo_user_config_path)"
   info "User Cargo config (unchanged): ${cpath}"
-  info "Cargo does not yet expose a global minimum publish age for crates.io (see https://github.com/rust-lang/cargo/issues/15973 and the RFC thread)."
+  info "Tracking issue and RFC discussion: https://github.com/rust-lang/cargo/issues/15973"
   info "Practical equivalent: commit Cargo.lock, use cargo-vet or org review, and avoid blind cargo update."
-  ok "No config change written (feature unavailable). Target policy you asked for: ${days} days."
+  info "Target policy you asked for (${days} days) cannot be applied automatically here."
 }
 
 setup_go() {
@@ -609,13 +610,13 @@ setup_go() {
     warn "go not found in PATH; skipping."
     return 1
   fi
+  warn "Minimum release age is not yet available for Go modules: there is no supported go env setting or config key for package upload cooldown."
   local genv
   genv="$(go env GOENV 2>/dev/null || true)"
   info "go env GOENV: ${genv}"
   info "GOPROXY (current): $(go env GOPROXY 2>/dev/null || true)"
-  info "The Go toolchain has no go env -w setting for minimum module version age."
-  info "Mitigations: pin versions or pseudo-versions, use GOPROXY you trust, or run a filtering module proxy (for example imjasonh/go-cooldown) in front of proxy.golang.org."
-  ok "No config change written. Target policy reference: ${days} days."
+  info "Mitigations: pin versions or pseudo-versions, use a GOPROXY you trust, or run a filtering module proxy (for example imjasonh/go-cooldown) in front of proxy.golang.org."
+  info "Target policy you asked for (${days} days) cannot be applied automatically here."
 }
 
 setup_conda_mamba() {
@@ -624,6 +625,7 @@ setup_conda_mamba() {
     warn "conda, mamba, and micromamba not found in PATH; skipping."
     return 1
   fi
+  warn "Minimum release age is not yet available for conda or mamba: there is no registry publish-age or cooldown setting to configure."
   local path
   path="$(conda_user_condarc_path)"
   title "Conda / Mamba"
@@ -632,7 +634,7 @@ setup_conda_mamba() {
     warn "Could not update ${path}."
     return 1
   }
-  ok "Merged an informational comment block into ${path} (no functional age gate exists)."
+  info "Added or refreshed an explanatory comment block in ${path} only (not a functional age gate; target ${days} days is informational)."
 }
 
 print_other_managers() {
